@@ -1,34 +1,45 @@
 from rest_framework import serializers
-from .models import *
 from django.core.validators import MinLengthValidator
+from .models import University, Course, Student
 
 
 # Serializer for the University model
-# Inherits from ModelSerializer to auto-generate fields
 class UniversitySerializer(serializers.ModelSerializer):
+    students_count = serializers.SerializerMethodField()
+    
     class Meta:
-        model = University  # Connects this serializer to the University model
-        fields = "__all__"  # Exposes all fields in the model
+        model = University
+        fields = ['id', 'name', 'established_year', 'website', 'students_count', 'created_at', 'updated_at']
+        read_only_fields = ['created_at', 'updated_at']
+    
+    def get_students_count(self, obj):
+        return obj.students.count()
 
 
 # Serializer for the Course model
 class CourseSerializer(serializers.ModelSerializer):
+    enrolled_students_count = serializers.SerializerMethodField()
+    
     class Meta:
-        model = Course  # Connects to the Course model
-        fields = "__all__"  # Exposes all fields
+        model = Course
+        fields = ['id', 'title', 'code', 'description', 'credits', 'enrolled_students_count', 'created_at', 'updated_at']
+        read_only_fields = ['created_at', 'updated_at']
+    
+    def get_enrolled_students_count(self, obj):
+        return obj.enrolled_students.count()
 
 
 # Serializer for the Student model with nested and related fields
 class StudentSerializer(serializers.ModelSerializer):
-
     # Read-only nested representation of the university (used when retrieving data)
     university = UniversitySerializer(read_only=True)
 
     # Used when creating/updating a student to link to a university by its ID
     university_id = serializers.PrimaryKeyRelatedField(
-        queryset=University.objects.all(),  # Accepts any existing university
-        source="university",  # Binds to the actual 'university' field in the model
-        write_only=True,  # Only used during input (not shown in output)
+        queryset=University.objects.all(),
+        source="university",
+        write_only=True,
+        help_text="ID of the university to enroll the student in"
     )
 
     # Read-only nested list of enrolled courses (used when retrieving data)
@@ -36,59 +47,93 @@ class StudentSerializer(serializers.ModelSerializer):
 
     # Used when creating/updating a student to link to multiple courses by their IDs
     course_ids = serializers.PrimaryKeyRelatedField(
-        many=True,  # Allows assigning multiple courses
-        queryset=Course.objects.all(),  # Accepts any existing courses
-        write_only=True,  # Only used during input
-        source="courses",  # Binds to the 'courses' many-to-many field in the model
+        many=True,
+        queryset=Course.objects.all(),
+        write_only=True,
+        source="courses",
+        required=False,
+        help_text="List of course IDs to enroll the student in"
     )
-    
-    full_name = serializers.CharField(source='name')
+
+    full_name = serializers.SerializerMethodField()
 
     class Meta:
-        model = Student  # Connects to the Student model
-        # Custom list of fields to expose, including both read and write representations
+        model = Student
         fields = [
-            "id",  # Student ID
-            "full_name",  # Student name
-            "university",  # Full nested university object (read-only)
-            "university_id",  # ID input for linking university (write-only)
-            "courses",  # List of nested course objects (read-only)
-            "course_ids",  # List of course IDs (write-only)
+            "id",
+            "first_name",
+            "last_name", 
+            "full_name",
+            "student_id",
+            "enrollment_date",
+            "university",
+            "university_id",
+            "courses",
+            "course_ids",
+            "created_at",
+            "updated_at",
         ]
-        # user field will be set automatically (e.g. in the view via `perform_create`)
-        # So it should not be included in input JSON
-        read_only_fields = ["user"]
+        read_only_fields = ["user", "student_id", "enrollment_date", "created_at", "updated_at"]
+    
+    def get_full_name(self, obj):
+        return obj.full_name
+    
+    def validate_first_name(self, value):
+        if len(value.strip()) < 2:
+            raise serializers.ValidationError("First name must be at least 2 characters long.")
+        return value.strip().title()
+    
+    def validate_last_name(self, value):
+        if len(value.strip()) < 2:
+            raise serializers.ValidationError("Last name must be at least 2 characters long.")
+        return value.strip().title()
 
 
-# Writing summary serializer that uses
-# student model serializer and custom fields it's connected to url report
-# fields are read_only because it's only reporting and adding only comments
+# Custom serializer for student reports
 class StudentCustomReportSerializer(serializers.Serializer):
     student = StudentSerializer(read_only=True)
     university = UniversitySerializer(read_only=True)
     total_courses = serializers.IntegerField(read_only=True)
-    average_score = serializers.DecimalField(max_digits=5, decimal_places=2)
-    # using built-in validators
+    average_score = serializers.DecimalField(
+        max_digits=5, 
+        decimal_places=2,
+        read_only=True
+    )
     user_comment = serializers.CharField(
-        validators=[MinLengthValidator(10)], style={"base_template": "textarea.html"}
+        validators=[MinLengthValidator(10)],
+        style={"base_template": "textarea.html"},
+        required=False,
+        allow_blank=True,
+        help_text="Optional comment about the student (minimum 10 characters)"
     )
 
-    # building custom validator
     def validate_average_score(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Average score cannot be negative.")
         if value > 100:
-            raise serializers.ValidationError("Average score cannot be > 100.")
+            raise serializers.ValidationError("Average score cannot be greater than 100.")
         return value
 
-    # override to_representation
-    # usage: when get is called it returns the json plain
-    # if we want to modify the representation of it we can use this function
-    # overriding it will make data clean and formatted for frontend
+    def validate_user_comment(self, value):
+        if value and len(value.strip()) < 10:
+            raise serializers.ValidationError("Comment must be at least 10 characters long.")
+        return value.strip() if value else ""
+
     def to_representation(self, instance):
+        """Customize the output representation"""
         rep = super().to_representation(instance)
         total = rep.get("total_courses", 0)
-        if total == 1:
-            rep["total_courses"] = "1 course"
+        
+        # Format course count
+        if total == 0:
+            rep["total_courses_display"] = "No courses enrolled"
+        elif total == 1:
+            rep["total_courses_display"] = "1 course"
         else:
-            rep["total_courses"] = f"{total} Courses"
-
+            rep["total_courses_display"] = f"{total} courses"
+        
+        # Format average score
+        if rep.get("average_score"):
+            rep["average_score_display"] = f"{rep['average_score']}%"
+        
         return rep

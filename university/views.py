@@ -1,93 +1,199 @@
-# viewsets: for automatic CRUD API views, status: for HTTP response codes like 200, 400, 404, etc.
+import logging
 from rest_framework import viewsets, status
-
-# action: lets you add custom endpoints (like /students/<id>/report/) inside a ViewSet
 from rest_framework.decorators import action
-
-# Response: used to return custom HTTP responses from API views with data and status codes
 from rest_framework.response import Response
+from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
-# import your Student model to query and manipulate student data
-from .models import Student
-
-# import your StudentSerializer to convert model instances to JSON and validate input
-from .serializers import StudentSerializer, StudentCustomReportSerializer
-
-# custom permission to ensure only the owner can access their data
+from .models import Student, University, Course
+from .serializers import (
+    StudentSerializer, 
+    StudentCustomReportSerializer,
+    UniversitySerializer,
+    CourseSerializer
+)
 from .permissions import IsOwner
-
-# built-in permission class to require authentication for accessing the view
 from rest_framework.permissions import IsAuthenticated
 
+logger = logging.getLogger(__name__)
 
-# ViewSet for handling CRUD operations on Student model
-class StudentViewSet(viewsets.ModelViewSet):
-    # Define the base queryset — gets overridden by get_queryset() for filtering
-    queryset = Student.objects.all()
 
-    # Use the StudentSerializer to convert model instances to/from JSON
-    serializer_class = StudentSerializer
-
-    # Require authentication and ownership permission for all actions
-    permission_classes = [IsAuthenticated, IsOwner]
-    # authentication_classes can be added explicitly if you need to override default settings
-
-    # This method ensures that users only see their own Student objects
+class UniversityViewSet(viewsets.ReadOnlyModelViewSet):
+    """ViewSet for listing and retrieving universities"""
+    queryset = University.objects.all()
+    serializer_class = UniversitySerializer
+    permission_classes = [IsAuthenticated]
+    
     def get_queryset(self):
-        # Return only the students created by the currently logged-in user
-        return Student.objects.filter(user=self.request.user)
+        queryset = University.objects.all()
+        name = self.request.query_params.get('name', None)
+        if name is not None:
+            queryset = queryset.filter(name__icontains=name)
+        return queryset
 
-    # This method is called when creating a new Student object
-    # It sets the user field automatically to the logged-in user
+
+class CourseViewSet(viewsets.ReadOnlyModelViewSet):
+    """ViewSet for listing and retrieving courses"""
+    queryset = Course.objects.all()
+    serializer_class = CourseSerializer
+    permission_classes = [IsAuthenticated]
+    
+    def get_queryset(self):
+        queryset = Course.objects.all()
+        title = self.request.query_params.get('title', None)
+        code = self.request.query_params.get('code', None)
+        
+        if title is not None:
+            queryset = queryset.filter(title__icontains=title)
+        if code is not None:
+            queryset = queryset.filter(code__icontains=code)
+            
+        return queryset
+
+
+class StudentViewSet(viewsets.ModelViewSet):
+    """ViewSet for handling CRUD operations on Student model"""
+    queryset = Student.objects.select_related('university', 'user').prefetch_related('courses')
+    serializer_class = StudentSerializer
+    permission_classes = [IsAuthenticated, IsOwner]
+
+    def get_queryset(self):
+        """Return only the students created by the currently logged-in user"""
+        return Student.objects.filter(user=self.request.user).select_related(
+            'university', 'user'
+        ).prefetch_related('courses')
+
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        """Set the user field automatically to the logged-in user"""
+        try:
+            with transaction.atomic():
+                serializer.save(user=self.request.user)
+                logger.info(f"Student created by user {self.request.user.username}")
+        except ValidationError as e:
+            logger.error(f"Validation error creating student: {e}")
+            raise
+        except Exception as e:
+            logger.error(f"Error creating student: {e}")
+            raise
 
-    #  @action ->This comes from rest_framework.decorators.action.
-    # It lets you add custom endpoints to a ViewSet class beyond the default list, create, retrieve
-    # detail true -> to allow api/<id>/report to add id part
-    #  methods -> which methods to override
-    # url path -> report is the suffix for url
+    def perform_update(self, serializer):
+        """Handle student updates with logging"""
+        try:
+            with transaction.atomic():
+                serializer.save()
+                logger.info(f"Student {serializer.instance.id} updated by user {self.request.user.username}")
+        except ValidationError as e:
+            logger.error(f"Validation error updating student: {e}")
+            raise
+        except Exception as e:
+            logger.error(f"Error updating student: {e}")
+            raise
+
+    def perform_destroy(self, instance):
+        """Handle student deletion with logging"""
+        try:
+            student_id = instance.id
+            instance.delete()
+            logger.info(f"Student {student_id} deleted by user {self.request.user.username}")
+        except Exception as e:
+            logger.error(f"Error deleting student: {e}")
+            raise
+
     @action(detail=True, methods=["get", "post"], url_path="report")
-    # self->The ViewSet instance
-    # request -> http request
-    # pk -> the primary key which we got here from the id from url
     def student_report(self, request, pk=None):
-        # fetch object based on pk and DRF checks for permission first
-        student = self.get_object()
-        # counts courses for this student
-        total_courses = student.courses.count()
-        average_score = 88.75  # hardcoded for now
+        """
+        Custom endpoint for generating student reports
+        GET: Retrieve student report data
+        POST: Submit comment for student report
+        """
+        try:
+            student = self.get_object()
+            total_courses = student.courses.count()
+            # TODO: Replace with actual grade calculation logic
+            average_score = 88.75
 
-        if request.method == "POST":
-            serializer = StudentCustomReportSerializer(data=request.data)
-            # if serialzer data is valid
-            if serializer.is_valid():
-                # it's moved by DRF into dictionary validated_data
-                # now we can get the user comment from it in cleaner way
-                # and now the comment is optional it's avoiding KeyError is comment is missing
-                comment = serializer.validated_data.get("user_comment", "")
-                return Response(
-                    {
-                        "message": "Comment received",
-                        "student_id": student.id,
-                        "comment": comment,
-                    },
-                    status=status.HTTP_200_OK,
-                )
-            else:
-                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        elif request.method == "GET":
-            serializer = StudentCustomReportSerializer(
-                {
+            if request.method == "POST":
+                serializer = StudentCustomReportSerializer(data=request.data)
+                if serializer.is_valid():
+                    comment = serializer.validated_data.get("user_comment", "")
+                    
+                    # Here you could save the comment to a database model
+                    # For now, we just return it in the response
+                    
+                    logger.info(f"Comment received for student {student.id} by user {request.user.username}")
+                    return Response(
+                        {
+                            "message": "Comment received successfully",
+                            "student_id": student.id,
+                            "student_name": student.full_name,
+                            "comment": comment,
+                            "timestamp": timezone.now().isoformat(),
+                        },
+                        status=status.HTTP_200_OK,
+                    )
+                else:
+                    return Response(
+                        {"errors": serializer.errors}, 
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            elif request.method == "GET":
+                report_data = {
                     "student": student,
                     "university": student.university,
                     "total_courses": total_courses,
                     "average_score": average_score,
-                    #to avoid empty string for comment
                     "user_comment": request.query_params.get("user_comment", ""),
                 }
+                
+                serializer = StudentCustomReportSerializer(report_data)
+                return Response(serializer.data, status=status.HTTP_200_OK)
+
+        except Student.DoesNotExist:
+            return Response(
+                {"error": "Student not found"}, 
+                status=status.HTTP_404_NOT_FOUND
             )
-            return Response(serializer.data)
-        return Response(
-            {"detail": "Method not allowed."}, status=status.HTTP_405_METHOD_NOT_ALLOWED
-        )
+        except Exception as e:
+            logger.error(f"Error in student_report: {e}")
+            return Response(
+                {"error": "An unexpected error occurred"}, 
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=["get"])
+    def my_statistics(self, request):
+        """Get statistics for the current user's students"""
+        try:
+            students = self.get_queryset()
+            total_students = students.count()
+            
+            if total_students == 0:
+                return Response({
+                    "message": "No students found",
+                    "total_students": 0,
+                })
+            
+            # Calculate statistics
+            universities = set(student.university.name for student in students)
+            total_courses_enrolled = sum(student.courses.count() for student in students)
+            avg_courses_per_student = total_courses_enrolled / total_students if total_students > 0 else 0
+            
+            statistics = {
+                "total_students": total_students,
+                "total_universities": len(universities),
+                "universities": list(universities),
+                "total_courses_enrolled": total_courses_enrolled,
+                "average_courses_per_student": round(avg_courses_per_student, 2),
+            }
+            
+            return Response(statistics, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            logger.error(f"Error calculating statistics: {e}")
+            return Response(
+                {"error": "Error calculating statistics"}, 
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )

@@ -1,93 +1,211 @@
-# university-api
+# University Management API
 
+A Django REST Framework API for managing university students, courses, and institutions. This project provides a comprehensive backend for university management systems with features like student enrollment, course management, and data export capabilities.
 
+## Features
 
-## Getting started
+- **Student Management**: CRUD operations for student records
+- **University Management**: Browse and search universities
+- **Course Management**: Browse and search courses  
+- **User Authentication**: JWT-based authentication system
+- **Student Reports**: Generate detailed student reports with comments
+- **Statistics**: Get enrollment statistics and insights
+- **Data Export**: Excel export functionality using Celery background tasks
+- **Admin Interface**: Django admin with custom actions
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Technology Stack
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- **Backend**: Django 5.2.4, Django REST Framework
+- **Authentication**: JWT (djangorestframework-simplejwt)
+- **Database**: PostgreSQL
+- **Background Tasks**: Celery with Redis
+- **Data Export**: Pandas, OpenPyXL
+- **Environment Management**: python-decouple
 
-## Add your files
+## API Endpoints
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+### Authentication
+- `POST /api/token/` - Obtain JWT access and refresh tokens
+- `POST /api/token/refresh/` - Refresh access token
+
+### Students
+- `GET /api/students/` - List all students (user's own)
+- `POST /api/students/` - Create a new student
+- `GET /api/students/{id}/` - Get student details
+- `PUT /api/students/{id}/` - Update student
+- `DELETE /api/students/{id}/` - Delete student
+- `GET /api/students/{id}/report/` - Get student report
+- `POST /api/students/{id}/report/` - Submit student comment
+- `GET /api/students/my_statistics/` - Get user's student statistics
+
+### Universities
+- `GET /api/universities/` - List all universities
+- `GET /api/universities/{id}/` - Get university details
+- Query parameters: `?name=search_term`
+
+### Courses
+- `GET /api/courses/` - List all courses
+- `GET /api/courses/{id}/` - Get course details
+- Query parameters: `?title=search_term&code=search_term`
+
+## Installation & Setup
+
+### Prerequisites
+- Python 3.8+
+- PostgreSQL
+- Redis (for Celery)
+
+### 1. Clone the repository
+```bash
+git clone <repository-url>
+cd django_project
+```
+
+### 2. Create and activate virtual environment
+```bash
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+```
+
+### 3. Install dependencies
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Environment Configuration
+Create a `.env` file in the project root:
+```env
+SECRET_KEY=your-secret-key-here
+DEBUG=True
+DATABASE_NAME=myprojectdb
+DATABASE_USER=myprojectuser
+DATABASE_PASSWORD=your-password-here
+DATABASE_HOST=localhost
+DATABASE_PORT=5432
+CELERY_BROKER_URL=redis://localhost:6379/0
+CELERY_RESULT_BACKEND=redis://localhost:6379/0
+```
+
+### 5. Database Setup
+```bash
+# Create PostgreSQL database
+createdb myprojectdb
+
+# Run migrations
+python manage.py makemigrations
+python manage.py migrate
+
+# Create superuser
+python manage.py createsuperuser
+```
+
+### 6. Start Redis (for Celery)
+```bash
+redis-server
+```
+
+### 7. Start Celery Worker (in separate terminal)
+```bash
+celery -A myproject worker -l info
+```
+
+### 8. Run Development Server
+```bash
+python manage.py runserver
+```
+
+## Usage Examples
+
+### 1. Get JWT Token
+```bash
+curl -X POST http://localhost:8000/api/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"username": "your_username", "password": "your_password"}'
+```
+
+### 2. Create a Student
+```bash
+curl -X POST http://localhost:8000/api/students/ \
+  -H "Authorization: Bearer your_access_token" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "first_name": "John",
+    "last_name": "Doe", 
+    "university_id": 1,
+    "course_ids": [1, 2]
+  }'
+```
+
+### 3. Get Student Report
+```bash
+curl -X GET http://localhost:8000/api/students/1/report/ \
+  -H "Authorization: Bearer your_access_token"
+```
+
+## Project Structure
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/rehab.re87-group/university-api.git
-git branch -M main
-git push -uf origin main
+django_project/
+├── myproject/              # Django project settings
+│   ├── settings.py         # Main settings with environment variables
+│   ├── urls.py            # Main URL configuration
+│   ├── celery.py          # Celery configuration
+│   └── wsgi.py/asgi.py    # WSGI/ASGI configuration
+├── university/             # Main Django app
+│   ├── models.py          # Database models with relationships
+│   ├── serializers.py     # DRF serializers with validation
+│   ├── views.py           # API views and business logic
+│   ├── urls.py            # App URL patterns
+│   ├── admin.py           # Django admin configuration
+│   ├── permissions.py     # Custom permissions
+│   ├── tasks.py           # Celery background tasks
+│   └── migrations/        # Database migrations
+├── exports/               # Excel export files
+├── requirements.txt       # Python dependencies
+└── README.md             # This file
 ```
 
-## Integrate with your tools
+## Development Best Practices Implemented
 
-- [ ] [Set up project integrations](https://gitlab.com/rehab.re87-group/university-api/-/settings/integrations)
+- ✅ Environment-based configuration
+- ✅ Proper model relationships and validation
+- ✅ JWT authentication and permissions
+- ✅ Database query optimization (select_related, prefetch_related)
+- ✅ Transaction management
+- ✅ Comprehensive error handling and logging
+- ✅ API documentation and examples
+- ✅ Background task processing
+- ✅ Admin interface customization
+- ✅ Clean code with proper comments
 
-## Collaborate with your team
+## Security Features
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+- Environment variables for sensitive data
+- JWT token authentication
+- User-based data isolation
+- Input validation and sanitization
+- HTTPS-ready security headers
+- Protection against common vulnerabilities
 
-## Test and Deploy
+## Testing
 
-Use the built-in continuous integration in GitLab.
-
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Run tests with:
+```bash
+python manage.py test
+```
 
 ## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Add tests for new functionality
+5. Submit a pull request
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+This project is for educational purposes.
+
+## Support
+
+For questions or issues, please create an issue in the repository.

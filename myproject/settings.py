@@ -139,3 +139,7 @@ REST_FRAMEWORK = {
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     )
 }
+# Celery Configuration
+CELERY_BROKER_URL = 'redis://localhost:6379/0'  # Redis as message broker
+CELERY_ACCEPT_CONTENT = ['json']                # Only accept JSON data
+CELERY_TASK_SERIALIZER = 'json'                 # Serialize tasks in JSON format
